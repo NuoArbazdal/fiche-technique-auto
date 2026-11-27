@@ -50,7 +50,7 @@ def save_sheet(metadata: dict, filename: str, pdf_bytes: bytes):
 
     brand_slug = normalize_text(metadata.get("brand") or "sans-marque").replace(" ", "-")
     safe_name = Path(filename).name
-    path = f"{brand_slug}/{safe_name}"
+    path = f"{brand_slug}/{uuid4().hex}.pdf"
 
     supabase.storage.from_(BUCKET).upload(
         path=path,
@@ -164,7 +164,7 @@ def replace_sheet_pdf(sheet_id: str, filename: str, pdf_bytes: bytes):
     old_path = sheet.get("storage_path")
     brand_slug = normalize_text(sheet.get("brand") or "sans-marque").replace(" ", "-")
     safe_name = Path(filename).name
-    new_path = f"{brand_slug}/{sheet_id}/{uuid4().hex}-{safe_name}"
+    new_path = f"{brand_slug}/{sheet_id}/{uuid4().hex}.pdf"
 
     supabase.storage.from_(BUCKET).upload(
         path=new_path,
@@ -227,17 +227,12 @@ def find_duplicate(metadata: dict, filename: str, sheets: list[dict] | None = No
     new_brand = normalize_text(metadata.get("brand") or "")
     new_ref = normalize_text(metadata.get("reference") or "")
     new_version = normalize_text(metadata.get("version_label") or "")
-    new_filename = normalize_text(Path(filename).name)
 
     for sheet in sheets:
-        old_filename = normalize_text(sheet.get("original_filename") or "")
         old_name = normalize_text(sheet.get("product_name") or "")
         old_brand = normalize_text(sheet.get("brand") or "")
         old_ref = normalize_text(sheet.get("reference") or "")
         old_version = normalize_text(sheet.get("version_label") or "")
-
-        if new_filename and old_filename and new_filename == old_filename:
-            return "exact", sheet, "même nom de fichier"
 
         if new_ref and old_ref and new_ref == old_ref:
             if not new_brand or not old_brand or new_brand == old_brand:
