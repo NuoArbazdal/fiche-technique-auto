@@ -15,6 +15,12 @@ def score_query(query: str, sheet: dict) -> int:
     names = [sheet.get("product_name", "")]
     names.extend(sheet.get("aliases", []) or [])
 
+    # Le nom original peut aider à retrouver une fiche avec un terme métier
+    # (ex. "araignée"), mais il n'est jamais utilisé comme clé de stockage.
+    original_filename = sheet.get("original_filename", "")
+    if original_filename:
+        names.append(original_filename)
+
     name_scores = []
     for candidate in names:
         c = _clean(candidate)
@@ -47,8 +53,12 @@ def score_query(query: str, sheet: dict) -> int:
     return int(round(best))
 
 
-def search_library(query: str, sheets: list[dict], limit: int = 5):
-    ranked = [(score_query(query, sheet), sheet) for sheet in sheets]
+def search_library(query: str, sheets: list[dict], limit: int = 5, min_score: int = 75):
+    ranked = [
+        (score, sheet)
+        for sheet in sheets
+        if (score := score_query(query, sheet)) >= min_score
+    ]
     ranked.sort(
         key=lambda item: (
             item[0],
