@@ -46,26 +46,30 @@ def api_import_one():
     if not pdf:
         return jsonify({"error": "Aucun PDF reçu."}), 400
 
-    pdf_bytes = pdf.read()
-    metadata = detect_metadata(pdf.filename, pdf_bytes)
-    level, duplicate, reason = find_duplicate(metadata, pdf.filename, list_sheets())
+    try:
+        pdf_bytes = pdf.read()
+        metadata = detect_metadata(pdf.filename, pdf_bytes)
+        level, duplicate, reason = find_duplicate(metadata, pdf.filename, list_sheets())
 
-    if level == "exact":
+        if level == "exact":
+            return jsonify({
+                "status": "duplicate",
+                "metadata": metadata,
+                "duplicate": duplicate,
+                "reason": reason,
+            })
+
+        saved = save_sheet(metadata, pdf.filename, pdf_bytes)
         return jsonify({
-            "status": "duplicate",
+            "status": "imported",
+            "sheet": saved,
             "metadata": metadata,
-            "duplicate": duplicate,
-            "reason": reason,
+            "possible_duplicate": duplicate if level == "probable" else None,
+            "reason": reason if level == "probable" else None,
         })
-
-    saved = save_sheet(metadata, pdf.filename, pdf_bytes)
-    return jsonify({
-        "status": "imported",
-        "sheet": saved,
-        "metadata": metadata,
-        "possible_duplicate": duplicate if level == "probable" else None,
-        "reason": reason if level == "probable" else None,
-    })
+    except Exception as exc:
+        app.logger.exception("Erreur pendant l'import du PDF")
+        return jsonify({"error": f"Import impossible : {exc}"}), 500
 
 
 @app.post("/api/library/<sheet_id>/metadata")
