@@ -50,7 +50,12 @@ def extract_first_pages_text(pdf_bytes: bytes, max_pages: int = 3) -> str:
     reader = PdfReader(BytesIO(pdf_bytes))
     chunks = []
     for page in reader.pages[:max_pages]:
-        chunks.append(page.extract_text() or "")
+        try:
+            chunks.append(page.extract_text() or "")
+        except Exception:
+            # Certains PDF fabricants ont des flux internes trop complexes pour
+            # pypdf. Une page illisible ne doit jamais empêcher l'import du PDF.
+            continue
     return "\n".join(chunks)
 
 
