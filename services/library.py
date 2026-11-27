@@ -227,6 +227,14 @@ def find_duplicate(metadata: dict, filename: str, sheets: list[dict] | None = No
     new_brand = normalize_text(metadata.get("brand") or "")
     new_ref = normalize_text(metadata.get("reference") or "")
     new_version = normalize_text(metadata.get("version_label") or "")
+    new_filename = normalize_text(Path(filename).name)
+
+    # Permet de relancer un import de dossier interrompu sans dupliquer les
+    # fichiers déjà passés. Cela ne sert jamais de clé de stockage Supabase.
+    for sheet in sheets:
+        old_filename = normalize_text(sheet.get("original_filename") or "")
+        if new_filename and old_filename and new_filename == old_filename:
+            return "exact", sheet, "même fichier déjà importé"
 
     for sheet in sheets:
         old_name = normalize_text(sheet.get("product_name") or "")
