@@ -70,8 +70,55 @@ def _clean_filename(filename: str) -> str:
     return stem or Path(filename).stem
 
 
+def detect_product_name(text: str) -> str:
+    """Déduit un nom de produit depuis le contenu du PDF uniquement."""
+    lines = [
+        re.sub(r"\s+", " ", line).strip(" ._:-")
+        for line in (text or "").splitlines()
+    ]
+
+    generic = {
+        "fiche technique", "fiche produit", "technical data sheet",
+        "product data sheet", "data sheet", "documentation technique",
+    }
+    brand_names = {normalize_text(brand) for brand in KNOWN_BRANDS}
+
+    candidates = []
+    for index, line in enumerate(lines[:80]):
+        if not line or len(line) < 3 or len(line) > 120:
+            continue
+
+        normalized = normalize_text(line)
+        if not normalized or normalized in generic or normalized in brand_names:
+            continue
+        if normalized.startswith(("www ", "http ", "https ")):
+            continue
+        if "@" in line:
+            continue
+        if re.fullmatch(r"(?:page\s*)?\d+\s*(?:/|sur)\s*\d+", normalized):
+            continue
+        if not re.search(r"[A-Za-zÀ-ÿ]", line):
+            continue
+
+        score = 100 - index
+        if 4 <= len(line) <= 60:
+            score += 20
+        if any(ch.isdigit() for ch in line):
+            score += 4
+        if line.isupper() and len(line) <= 60:
+            score += 5
+
+        candidates.append((score, line))
+
+    if candidates:
+        candidates.sort(key=lambda item: item[0], reverse=True)
+        return candidates[0][1]
+
+    return "Fiche technique importée"
+
+
 def detect_brand(text: str, filename: str = "") -> str:
-    haystack = normalize_text(f"{filename}\n{text}")
+    haystack = normalize_text(text)
     for brand in KNOWN_BRANDS:
         if normalize_text(brand) in haystack:
             return brand
@@ -79,7 +126,7 @@ def detect_brand(text: str, filename: str = "") -> str:
 
 
 def detect_category(text: str, filename: str = "") -> str:
-    normalized = normalize_text(f"{filename}\n{text}")
+    normalized = normalize_text(text)
     best_category = ""
     best_hits = 0
 
@@ -107,7 +154,7 @@ def detect_reference(text: str) -> str:
 
 
 def detect_version(text: str, filename: str = "") -> str:
-    source = f"{filename}\n{text[:2500]}"
+    source = text[:2500]
 
     version_match = re.search(
         r"(?im)\b(?:version|révision|revision|indice|index)\s*[:#-]?\s*([a-z0-9][a-z0-9._/-]{0,20})",
@@ -168,15 +215,15 @@ def suggest_aliases(product_name: str, brand: str = "") -> list[str]:
 
 def detect_metadata(filename: str, pdf_bytes: bytes) -> dict:
     text = extract_first_pages_text(pdf_bytes)
-    product_name = _clean_filename(filename)
-    brand = detect_brand(text, filename)
+    product_name = detect_product_name(text)
+    brand = detect_brand(text)
 
     return {
         "product_name": product_name,
         "brand": brand,
-        "category": detect_category(text, filename),
+        "category": detect_category(text),
         "reference": detect_reference(text),
-        "version_label": detect_version(text, filename),
+        "version_label": detect_version(text),
         "aliases": suggest_aliases(product_name, brand),
         "extracted_text": text[:6000],
     }
