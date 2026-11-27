@@ -127,6 +127,7 @@ def api_match():
                 {
                     "id": sheet.get("id"),
                     "product_name": sheet.get("product_name", ""),
+                    "original_filename": sheet.get("original_filename") or "",
                     "brand": sheet.get("brand") or "",
                     "score": int(score),
                 }
