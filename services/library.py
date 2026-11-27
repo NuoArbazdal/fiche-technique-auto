@@ -237,12 +237,12 @@ def find_duplicate(metadata: dict, filename: str, sheets: list[dict] | None = No
         if new_ref and old_ref and new_ref == old_ref:
             if not new_brand or not old_brand or new_brand == old_brand:
                 if not (new_version and old_version and new_version != old_version):
-                    return "exact", sheet, "même référence produit"
+                    return "probable", sheet, "même référence produit"
 
         if new_name and old_name and new_name == old_name:
             if not new_brand or not old_brand or new_brand == old_brand:
                 if not (new_version and old_version and new_version != old_version):
-                    return "exact", sheet, "même produit"
+                    return "probable", sheet, "même produit"
 
     best = None
     best_score = 0
