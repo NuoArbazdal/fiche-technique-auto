@@ -1,4 +1,5 @@
 import re
+import multiprocessing as mp
 from pathlib import Path
 from io import BytesIO
 
@@ -46,17 +47,51 @@ DATE_PATTERNS = [
 ]
 
 
-def extract_first_pages_text(pdf_bytes: bytes, max_pages: int = 3) -> str:
-    reader = PdfReader(BytesIO(pdf_bytes))
-    chunks = []
-    for page in reader.pages[:max_pages]:
-        try:
-            chunks.append(page.extract_text() or "")
-        except Exception:
-            # Certains PDF fabricants ont des flux internes trop complexes pour
-            # pypdf. Une page illisible ne doit jamais empêcher l'import du PDF.
-            continue
-    return "\n".join(chunks)
+def _extract_text_worker(pdf_bytes: bytes, max_pages: int, queue) -> None:
+    """Extraction isolée : un PDF défectueux ne peut pas bloquer Gunicorn."""
+    try:
+        reader = PdfReader(BytesIO(pdf_bytes))
+        chunks = []
+        for page in reader.pages[:max_pages]:
+            try:
+                chunks.append(page.extract_text() or "")
+            except Exception:
+                continue
+        queue.put("\n".join(chunks))
+    except Exception:
+        queue.put("")
+
+
+def extract_first_pages_text(pdf_bytes: bytes, max_pages: int = 3, timeout: float = 4.0) -> str:
+    """Extrait un peu de texte, avec une limite de temps stricte.
+
+    L'extraction sert uniquement à enrichir les métadonnées. Elle ne doit jamais
+    empêcher l'import du PDF original dans la bibliothèque.
+    """
+    ctx = mp.get_context("spawn")
+    queue = ctx.Queue(maxsize=1)
+    process = ctx.Process(
+        target=_extract_text_worker,
+        args=(pdf_bytes, max_pages, queue),
+        daemon=True,
+    )
+    process.start()
+    process.join(timeout)
+
+    if process.is_alive():
+        process.terminate()
+        process.join(1)
+        queue.close()
+        return ""
+
+    try:
+        text = queue.get_nowait()
+    except Exception:
+        text = ""
+    finally:
+        queue.close()
+
+    return text or ""
 
 
 def _clean_filename(filename: str) -> str:
