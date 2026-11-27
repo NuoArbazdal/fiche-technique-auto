@@ -319,7 +319,7 @@ function renderMatches(){
         <strong>FT — ${escapeHtml(item.designation)}</strong>
         <select class="candidateSelect">
           ${candidates.map(c => `<option value="${c.id}" ${c.id===row.technical_sheet_id?"selected":""}>
-            ${escapeHtml(c.product_name)}${c.brand?" — "+escapeHtml(c.brand):""} — ${c.score} %
+            ${escapeHtml(c.original_filename || c.product_name)} — ${c.score} %
           </option>`).join("")}
         </select>
         <p class="${cls}">Correspondance : ${selected.score} %</p>
