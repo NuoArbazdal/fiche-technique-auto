@@ -1,5 +1,6 @@
 from io import BytesIO
 import os
+from concurrent.futures import ThreadPoolExecutor
 
 from pypdf import PdfReader, PdfWriter, PageObject, Transformation
 from reportlab.lib.pagesizes import A4
@@ -37,8 +38,21 @@ WORD_LIKE_FONT = _register_word_like_font()
 def normalize_pdf_page_to_a4(page):
     a4_width, a4_height = A4
 
+    # Une page déjà en A4 portrait sans rotation n'a pas besoin d'être
+    # reconstruite. Cela évite un merge_transformed_page coûteux et conserve
+    # son contenu PDF original tel quel.
+    rotation = getattr(page, "rotation", 0) or 0
+    src_width = float(page.mediabox.width)
+    src_height = float(page.mediabox.height)
+    if (
+        rotation % 360 == 0
+        and abs(src_width - a4_width) <= 1.0
+        and abs(src_height - a4_height) <= 1.0
+    ):
+        return page
+
     # Intègre proprement une éventuelle rotation avant le redimensionnement.
-    if getattr(page, "rotation", 0):
+    if rotation:
         try:
             page.transfer_rotation_to_content()
         except Exception:
@@ -167,6 +181,23 @@ def create_title_page(title: str, title_type: str, font_size_override=None) -> b
 def build_dossier_pdf(items: list[dict]) -> bytes:
     writer = PdfWriter()
 
+    # Télécharge les FT en parallèle avant l'assemblage. L'ordre final reste
+    # celui de "items", mais on n'attend plus chaque aller-retour Supabase
+    # l'un après l'autre.
+    sheet_ids = [
+        item.get("technical_sheet_id")
+        for item in items
+        if item.get("Type") == "FT" and item.get("technical_sheet_id")
+    ]
+    unique_sheet_ids = list(dict.fromkeys(sheet_ids))
+    downloaded_pdfs = {}
+
+    if unique_sheet_ids:
+        workers = min(4, len(unique_sheet_ids))
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            pdf_blobs = executor.map(download_sheet_pdf, unique_sheet_ids)
+            downloaded_pdfs = dict(zip(unique_sheet_ids, pdf_blobs))
+
     for item in items:
         item_type = item.get("Type")
 
@@ -188,7 +219,9 @@ def build_dossier_pdf(items: list[dict]) -> bytes:
                     f"Fiche non associée : {item.get('Désignation', '')}"
                 )
 
-            pdf_bytes = download_sheet_pdf(sheet_id)
+            pdf_bytes = downloaded_pdfs.get(sheet_id)
+            if pdf_bytes is None:
+                pdf_bytes = download_sheet_pdf(sheet_id)
             reader = PdfReader(BytesIO(pdf_bytes))
 
             # Toutes les fiches sont normalisées en A4 pour garantir
